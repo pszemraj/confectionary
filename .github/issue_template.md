@@ -8,9 +8,9 @@
 
 [ordered list the process to finding and recreating the issue, example below]
 
-1. User goes to delete a dataset (to save space or whatever)
-2. User gets popup modal warning
-3. User deletes and it's lost forever
+1. Save the attached text file to an empty folder
+2. Run `confectionary -i <folder> -o <folder>`
+3. Open the PDF in `<folder>/text-to-PDF`
 
 ## Expected result
 
@@ -18,24 +18,16 @@
 
 ## Current result
 
-[describe what you you currently experience from this process, and thereby explain the bug]
+[describe what you currently experience from this process, and thereby explain the bug]
 
 ## Possible Fix
 
 [not obligatory, but suggest fixes or reasons for the bug]
 
-* Modal tells the user what dataset is being deleted, like “You are about to delete this dataset: car_crashes_2014.”
-* A temporary "Trashcan" where you can recover a just deleted dataset if you mess up (maybe it's only good for a few hours, and then it cleans the cache assuming you made the right decision).
-
 ## `name of issue` screenshot
 
 [if relevant, include a screenshot]
 
-----
+## Environment
 
-## Examples
-
-* [Mulitpolygon issue](https://github.com/CartoDB/cartodb-platform/issues/721)
-* [Madrid Projection issue](https://github.com/CartoDB/cartodb-platform/issues/579)
-* [SQL Layer deletion issue](https://github.com/CartoDB/cartodb-platform/issues/598)
-* [Table Deletion Issue](https://github.com/CartoDB/cartodb-platform/issues/722)
+[operating system, Python version, and the confectionary version from `pip show confectionary`]

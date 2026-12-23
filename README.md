@@ -88,11 +88,11 @@ There are two ways to use PDF Confectionary:
 
 2.  Python API via functions in the `confectionary.text2pdf` module. The `dir_to_pdf` function is the equivalent of the command line tool application.
 
-Both create one pdf from all txt files in the input directory, saved to `output_dir`. Add the `-r` switch (or `recurse=True` in function) to load files recursively.
+Both create one pdf from all txt files in the input directory, saved to a `text-to-PDF` folder inside the output directory. Each file becomes a chapter named after the file. Chapters are ordered by the first number in the file name, then by path, and files without a number come last. Add the `-r` switch (or `recurse=True` in function) to load files recursively.
 
 ### Command Line Usage
 
-Call `confectionary -i /path/to/input/dir -o /path/to/output/dir` to create a pdf from all txt files in the input directory and save it to the output directory:
+Use the `-kw` switch to set the title of the pdf, which is also part of its file name:
 
 ```bash
 confectionary -i /path/to/input/dir -o /path/to/output/dir \
@@ -119,7 +119,7 @@ Output:
 
     PDF file written to example/outputs/text-to-PDF/my keywords to label this document_txt2pdf_Oct-18-2022_standard.pdf
 
-Find out more about the command line tool by running `confectionary -h`.
+Add the `-e` switch for a narrow column of text with wide margins, for example to take notes on an e-writer, or `--no-keywords` to leave out the keywords at the end of long chapters. Find out more about the command line tool by running `confectionary -h`.
 
 ### Basic Usage within Python
 
