@@ -106,7 +106,7 @@ def str_to_pdf(
     pdf.set_title(title)
     pdf.set_author(get_user())
 
-    pdf.update_margins()  # update formatting
+    pdf.update_margins()
     pdf.update_title_formats()
 
     pdf.add_page()
@@ -167,7 +167,7 @@ def file_to_pdf(
     pdf.set_title(title)
     pdf.set_author(get_user())
 
-    pdf.update_margins()  # update formatting
+    pdf.update_margins()
     pdf.update_title_formats()
 
     if intro_text is not None:
@@ -181,7 +181,6 @@ def file_to_pdf(
         title=key_phrase,
         word2vec_model=word2vec_model,
     )
-    # save the generated file
     return save_pdf(pdf, output_dir, be_verbose=be_verbose)
 
 
@@ -254,14 +253,13 @@ def dir_to_pdf(
     pdf.set_title(title)
     pdf.set_author(get_user())
 
-    pdf.update_margins()  # update formatting
+    pdf.update_margins()
     pdf.update_title_formats()
 
     pdf.add_page()
 
     pdf.write_big_title(title)
 
-    # write comments
     if intro_text is None:
         intro_text = (
             "The below text was loaded from a folder. The files are sorted by the first number in their name, "
@@ -290,7 +288,7 @@ def dir_to_pdf(
     pdf.toc_page = pdf.page_no()
     pdf.insert_toc_placeholder(render_toc, pages=toc_pages)
 
-    seq2replace = get_seq2replace()  # define words to replace in the chapter names
+    seq2replace = get_seq2replace()
 
     if be_verbose:
         print("\nPrinting Chapters to PDF")
@@ -310,7 +308,6 @@ def dir_to_pdf(
             new_page=i > 1,  # the table of contents already starts a new page
         )
 
-    # save the generated file
     return save_pdf(pdf, out_p_full, detailed_timestamp=False, be_verbose=be_verbose)
 
 

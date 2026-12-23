@@ -36,7 +36,6 @@ dependencies = [
 dynamic = ["version"]
 
 [project.optional-dependencies]
-# transliterates non-latin scripts, but is GPL-licensed
 unidecode = ["clean-text[gpl]"]
 
 [project.scripts]

@@ -161,7 +161,7 @@ def split_to_pars(
     vecr = CountVectorizer(vocabulary=wordvectors.key_to_index)
     sentence_vectors = vecr.transform(sentenced_text).dot(wordvectors.vectors)
     try:
-        # textsplit.tools.get_penalty, but it rounds the number of splits at random
+        # don't use textsplit.tools.get_penalty, it rounds the number of splits at random
         penalty = split_greedy(sentence_vectors, max_splits=n_splits).min_gain
         optimal_segmentation = split_optimal(sentence_vectors, penalty)
     except AssertionError:
@@ -171,7 +171,6 @@ def split_to_pars(
     # segmented_text is a list of lists. The first level is segment and the second is sentences in the segment
     segmented_text = get_segments(sentenced_text, optimal_segmentation)
     paragraphs = [" ".join(segment) for segment in segmented_text]
-    # strip whitespace from the beginning and end of each paragraph
     paragraphs = [p.strip(" ") for p in paragraphs]
     return paragraphs
 
@@ -209,7 +208,6 @@ def p_outside(pdf: FPDF, text: str, **kwargs: Any) -> None:
     text : str, the text to print, wrapped if it is longer than one line
     kwargs : Any, optional, more arguments for FPDF.multi_cell, e.g. align or link. w, h, text, new_x and new_y are already set, so passing them fails
     """
-    # if you want to set align="C" you need to pass it in as a **kwargs
     pdf.multi_cell(
         w=pdf.epw, h=pdf.font_size, text=text, new_x="LMARGIN", new_y="NEXT", **kwargs
     )
@@ -231,20 +229,18 @@ def render_toc(
     title : str, optional, default "Table of Contents", the title above the entries
     verbose : bool, optional, default False, not used
     """
-    # configure params
     pdf.y += TOC_SPACE_ABOVE_TITLE
-    pdf.set_x(pdf.l_margin)  # was in some weird location
+    pdf.set_x(pdf.l_margin)
     pdf.set_font("Helvetica", size=TOC_TITLE_SIZE)
     pdf.set_text_color(0)
     pdf.underline = False
-    p_outside(pdf, title, align="L")  # write title of TOC
+    p_outside(pdf, title, align="L")
     pdf.y += TOC_SPACE_BELOW_TITLE
     pdf.set_font("Courier", size=TOC_ENTRY_SIZE)
 
     # each entry has to fit on one line: 3 spaces, up to 4 digits of page number, and the name + dots
     line_chars = int((pdf.epw - 2 * pdf.c_margin) / pdf.get_string_width("0"))
     entry_chars = min(60, line_chars - 7)
-    # iterate through items
     for section in outline:
         link = pdf.add_link()
         pdf.set_link(link, page=section.page_number)

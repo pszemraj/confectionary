@@ -92,10 +92,10 @@ class PDF(FPDF):
         header_font_size : int, optional, default 8, the font size of the header text
         header_font_style : str, optional, default "I", the font style of the header text
         """
-        self.set_y(top_margin)  # set 1 CM from the top
+        self.set_y(top_margin)
         self.set_font("helvetica", header_font_style, header_font_size)
         self.set_text_color(0)  # the text on the previous page may have another color
-        th = self.font_size  # Text height
+        th = self.font_size
 
         self.cell(
             0,
@@ -133,16 +133,11 @@ class PDF(FPDF):
         footer_font_style : str, optional, default "I", the font style of the footer text
         text_color : int, optional, default 128, the color of the footer text
         """
-        # Position at 1 cm from bottom
-        self.set_y(-self.bottom_margin)  # Position at 1 cm from bottom
-        # helvetica italic 8
+        self.set_y(-self.bottom_margin)
         self.set_font("helvetica", footer_font_style, footer_font_size)
-        # Text color in gray
         self.set_text_color(text_color)
-        # Text height
         th = self.font_size
 
-        # set link to TOC
         TOC_link = self.add_link()
         self.set_link(TOC_link, page=self.toc_page)
 
@@ -281,7 +276,6 @@ class PDF(FPDF):
         if self.split_paragraphs:
             self._write_paragraphs(text, line_height, word2vec_model)
         else:
-            # "keep all text as one blob"
             self.multi_cell(w=0, h=line_height, text=text)
             self.ln()
 
@@ -291,7 +285,6 @@ class PDF(FPDF):
             self.ln()
 
         self.ln()
-        # Mention in italics
         self.set_font("", "I")
         self.cell(0, line_height, "(end of excerpt)")
 
@@ -318,19 +311,17 @@ class PDF(FPDF):
         """
 
         with open(filepath, encoding="utf-8-sig", errors="cp1252_fallback") as f:
-            text = clean(f.read(), lower=False, to_ascii=False)  # Read text file
-        # strip newlines
+            text = clean(f.read(), lower=False, to_ascii=False)
         if verbose:
             print(
                 f"Stripping newlines from {filepath} is set to {collapse_source_newlines}"
             )
         text = " ".join(text.splitlines()) if collapse_source_newlines else text
         text = fix_punct_spaces(text)
-        # Times for reading
         self.set_font("Times", "", std_font)
         self._write_chapter_body(
             text,
-            # Text height. Add some millimeters for legibility
+            # add some space between the lines for legibility
             line_height=self.font_size + 0.75,
             word2vec_model=word2vec_model,
             keyword_threshold=keyword_threshold,
@@ -422,11 +413,11 @@ class PDF(FPDF):
         title : str, the title to be written
         """
         self.set_font("helvetica", "B", 14)
-        th = self.font_size  # Text height
+        th = self.font_size
         self.multi_cell(
             w=0, h=th, text=title, border="B", new_x="LMARGIN", new_y="NEXT", align="L"
         )
-        self.ln()  # Line break
+        self.ln()
 
     def write_big_title(
         self, a_title: str, font_size: int = 24, font_style: str = "B"
@@ -442,7 +433,7 @@ class PDF(FPDF):
         """
 
         self.set_font("Helvetica", font_style, font_size)
-        th = self.font_size  # Text height
+        th = self.font_size
         self.multi_cell(
             w=0,
             h=th,
@@ -495,7 +486,6 @@ class PDF(FPDF):
         """
         self.set_font("Courier", size=int(the_size), style="B")
         self.set_text_color(r=153, g=76, b=0)
-        # Text height
         th = self.font_size
         self.multi_cell(
             w=0,

@@ -68,7 +68,6 @@ def _decode_cp1252(error: UnicodeError) -> tuple[str, int]:
     return invalid.decode("cp1252", errors="replace"), error.end
 
 
-# for text that should be UTF-8: read the bytes that aren't as Windows-1252, instead of dropping them
 codecs.register_error("cp1252_fallback", _decode_cp1252)
 
 
@@ -415,7 +414,7 @@ def cleantxt_summary(ugly_text: str, lang: str = "en") -> str:
         replace_with_number="<NUM>",
         replace_with_digit="0",
         replace_with_currency_symbol="<CUR>",
-        lang=lang,  # de
+        lang=lang,
     )
 
     return cleaned_text
@@ -452,7 +451,6 @@ def beautify_filename(
         return current_name
     clean_name = cleantxt_wrap(current_name)
     file_words = wordninja.split(clean_name)
-    # splits concatenated text into a list of words based on common word freq
 
     if num_words > len(file_words):
         t_file_words = file_words
@@ -462,9 +460,8 @@ def beautify_filename(
         else:
             t_file_words = file_words[:num_words]
 
-    pretty_name = word_separator.join(t_file_words)  # see function argument
+    pretty_name = word_separator.join(t_file_words)
     pretty_name = pretty_name.replace("_", " ") if replace_underscores else pretty_name
-    # NOTE IT DOES NOT RETURN THE EXTENSION
     return pretty_name.strip()
 
 
