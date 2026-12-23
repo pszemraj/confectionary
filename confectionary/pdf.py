@@ -276,7 +276,7 @@ class PDF(FPDF):
         keyword_threshold : int, optional, default 1500, the threshold in chars for adding keywords to the PDF
         """
 
-        with open(filepath, "r", encoding="UTF-8", errors="ignore") as f:
+        with open(filepath, encoding="utf-8-sig", errors="cp1252_fallback") as f:
             text = clean(f.read(), lower=False, to_ascii=False)  # Read text file
         # strip newlines
         if verbose:
@@ -311,7 +311,7 @@ class PDF(FPDF):
         """
 
         with urllib.request.urlopen(aURL, timeout=30) as response:
-            text = response.read().decode("utf-8", errors="ignore")
+            text = response.read().decode("utf-8-sig", errors="cp1252_fallback")
         self.set_font("Times", "", 10)
         self._write_chapter_body(
             text,

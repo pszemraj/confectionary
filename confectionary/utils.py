@@ -2,6 +2,7 @@
 This file contains utility functions for the project.
 """
 
+import codecs
 import os
 import pprint as pp
 import re
@@ -42,6 +43,15 @@ _LATIN1_SUBSTITUTES = str.maketrans(
         "œ": "oe",
     }
 )
+
+
+def _decode_cp1252(error: UnicodeDecodeError):
+    invalid = error.object[error.start : error.end]
+    return invalid.decode("cp1252", errors="replace"), error.end
+
+
+# for text that should be UTF-8: read the bytes that aren't as Windows-1252, instead of dropping them
+codecs.register_error("cp1252_fallback", _decode_cp1252)
 
 
 def get_user():
@@ -172,8 +182,10 @@ def fix_punct_spaces(string: str):
     string = re.sub(r"[ \t]+([?!,]+)(?=[^\W\d])", r"\1 ", string)
     # "hello.There" -> "hello. There"
     string = re.sub(r"(?<=[a-z][a-z])([?!.,]+)(?=[A-Z][a-z]+\b[^.])", r"\1 ", string)
-    string = string.replace(" ' ", "'")
-    string = string.replace(' " ', '"')
+    # "don ' t" -> "don't"
+    string = re.sub(r"(?<=\w) ' (?=(?:s|t|d|m|re|ve|ll)\b)", "'", string)
+    # 'said " hello " to' -> 'said "hello" to'
+    string = re.sub(r"""(?<!\S)(["']) ([^"']+) \1(?=[\s?!.,]|$)""", r"\1\2\1", string)
     string = string.replace("- _", "-")
     string = string.replace("_ -", "-")
     string = string.replace(" _ ", "-")
@@ -346,11 +358,8 @@ def beautify_filename(
     str, string with the first num_words words separated by word_separator
     """
 
-    filename = str(filename)
-    current_name = filename.split(".")[0]
-    extension = filename.split(".")[-1]
+    current_name = Path(filename).stem
     if current_name.isnumeric():
-        current_name = current_name + extension
         return current_name
     clean_name = cleantxt_wrap(current_name)
     file_words = wordninja.split(clean_name)
@@ -460,7 +469,7 @@ def digest_txt_directory(src_dir, identifer="", verbose=False, make_folder=False
     sources = [f for f in load_files_ext(src_dir, "txt") if f != digest_file_path]
     with open(digest_file_path, "w", encoding="utf-8") as f:
         for source in sources:
-            f.write(source.read_text(encoding="utf-8", errors="ignore"))
+            f.write(source.read_text(encoding="utf-8-sig", errors="cp1252_fallback"))
             f.write("\n\n")
 
     if verbose:

@@ -10,8 +10,8 @@ import gensim.downloader as api
 import joblib
 from segtok.segmenter import split_multi
 from sklearn.feature_extraction.text import CountVectorizer
-from textsplit.algorithm import split_optimal
-from textsplit.tools import get_penalty, get_segments
+from textsplit.algorithm import split_greedy, split_optimal
+from textsplit.tools import get_segments
 
 model_storage_loc = Path("models")  # relative to the current working directory
 
@@ -55,7 +55,10 @@ def load_word2vec_model(
         )
         model = api.load(word2vec_model)
         storage_loc.mkdir(parents=True, exist_ok=True)
-        joblib.dump(model, model_path, compress=True)
+        # save under a temporary name first, so an interrupted run doesn't leave a broken file
+        tmp_path = model_path.with_name(f"{model_path.name}.part")
+        joblib.dump(model, tmp_path, compress=True)
+        tmp_path.replace(model_path)
         if verbose:
             print(f"Saved model to {model_path}")
     print(f"\nLoaded word2vec model {word2vec_model}")
@@ -134,19 +137,20 @@ def split_to_pars(
         print(f"Splitting text into paragraphs using {segment_len}-sentence segments")
     sentenced_text = [s.strip() for s in split_multi(full_text) if s.strip()]
 
-    # both parameters definitely will change depending on application
-    if len(sentenced_text) <= segment_len:
-        # fewer sentences than one segment, so the text is a single paragraph
+    n_splits = round(len(sentenced_text) / segment_len) - 1
+    if n_splits < 1:
+        # not enough sentences for two segments, so the text is a single paragraph
         return [full_text.strip()]
 
     vecr = CountVectorizer(vocabulary=wordvectors.key_to_index)
     sentence_vectors = vecr.transform(sentenced_text).dot(wordvectors.vectors)
     try:
-        penalty = get_penalty([sentence_vectors], segment_len)
+        # textsplit.tools.get_penalty, but it rounds the number of splits at random
+        penalty = split_greedy(sentence_vectors, max_splits=n_splits).min_gain
         optimal_segmentation = split_optimal(sentence_vectors, penalty)
-    except (AssertionError, ValueError) as e:
-        # e.g. none of the words are in the model's vocabulary
-        warnings.warn(f"Unable to split text into paragraphs: {e!r}")
+    except AssertionError:
+        # the penalty is 0 if all sentences look the same to the model, e.g. none of the words are in its vocabulary
+        warnings.warn("Unable to split text into paragraphs, returning full text")
         return [full_text.strip()]
     # segmented_text is a list of lists. The first level is segment and the second is sentences in the segment
     segmented_text = get_segments(sentenced_text, optimal_segmentation)
