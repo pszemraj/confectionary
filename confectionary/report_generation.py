@@ -5,13 +5,19 @@ this script contains helper functions to generate a PDF report from a list of en
 import math
 import warnings
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import gensim.downloader as api
 import joblib
+from fpdf import FPDF
+from gensim.models import KeyedVectors
 from segtok.segmenter import split_multi
 from sklearn.feature_extraction.text import CountVectorizer
 from textsplit.algorithm import split_greedy, split_optimal
 from textsplit.tools import get_segments
+
+if TYPE_CHECKING:  # this module is internal to fpdf2, so don't depend on it at runtime
+    from fpdf.outline import OutlineSection
 
 model_storage_loc = Path("models")  # relative to the current working directory
 
@@ -24,20 +30,21 @@ TOC_SPACE_BELOW_TITLE = 15
 
 def load_word2vec_model(
     word2vec_model: str = "glove-wiki-gigaword-100",
-    storage_loc=model_storage_loc,
-    verbose=False,
-):
+    storage_loc: str | Path = model_storage_loc,
+    verbose: bool = False,
+) -> KeyedVectors:
     """
-    Loads a word2vec model through the gensim.data api.
+    Loads a word2vec model from a local file. If there isn't one, downloads the model through the gensim.downloader api and saves it.
 
         See this repo for more details: https://github.com/piskvorky/gensim-data
         the print_api_info() function will print the available models to load.
 
     :param word2vec_model: Name of the model to load, or path to a .pkl file that this function saved earlier. Default is "glove-wiki-gigaword-100"
     :param storage_loc: Location to store the model locally, defaults to current working directory as a subdirectory called "models"
-    :param verbose: bool, default False, print the model info
+    :param verbose: bool, default False, print which file the model is loaded from or saved to
 
-    :return: Word2Vec model, a gensim.models.keyedvectors.Word2VecKeyedVectors object
+    :return: Word2Vec model, a gensim.models.KeyedVectors object
+    :raises FileNotFoundError: if there is no local file or gensim model with this name
     """
     storage_loc = Path(storage_loc)
 
@@ -53,7 +60,12 @@ def load_word2vec_model(
         print(
             f"\nNo local model file - downloading {word2vec_model} from gensim-data API"
         )
-        model = api.load(word2vec_model)
+        try:
+            model = api.load(word2vec_model)
+        except ValueError as e:
+            raise FileNotFoundError(
+                f"unable to load word2vec model {word2vec_model!r}: {e}"
+            ) from e
         storage_loc.mkdir(parents=True, exist_ok=True)
         # save under a temporary name first, so an interrupted run doesn't leave a broken file
         tmp_path = model_path.with_name(f"{model_path.name}.part")
@@ -65,7 +77,7 @@ def load_word2vec_model(
     return model
 
 
-def get_TOC_capacity(pdf):
+def get_TOC_capacity(pdf: FPDF) -> tuple[int, int]:
     """
     get_TOC_capacity - computes how many entries of the table of contents fit on its pages
 
@@ -88,8 +100,8 @@ def get_TOC_capacity(pdf):
 
 
 def estimate_TOC_pages(
-    n_entries: int, title_thresh: int = 39, std_thresh: int = 60, verbose=False
-):
+    n_entries: int, title_thresh: int = 39, std_thresh: int = 60, verbose: bool = False
+) -> int:
     """
     estimate_TOC_pages - computes the number of pages required for the table of contents
 
@@ -103,6 +115,10 @@ def estimate_TOC_pages(
     Returns
     ------
     int, the number of pages to save for TOC
+
+    Raises
+    ------
+    ValueError, if n_entries is less than 1
     """
     if n_entries < 1:
         raise ValueError(f"require >=1 entry to estimate # pages, got {n_entries}")
@@ -114,11 +130,11 @@ def estimate_TOC_pages(
 
 
 def split_to_pars(
-    full_text,
-    wordvectors,
-    segment_len=5,
-    verbose=False,
-):
+    full_text: str,
+    wordvectors: KeyedVectors,
+    segment_len: int = 5,
+    verbose: bool = False,
+) -> list[str]:
     """
     split_to_pars - splits a string into sentences, and groups them into paragraphs by topic
 
@@ -127,7 +143,7 @@ def split_to_pars(
     full_text : str, the full text to split into paragraphs
     wordvectors : gensim.models.KeyedVectors, the word2vec model to use for word embeddings
     segment_len : int, optional, default 5, the average number of sentences in a paragraph
-    verbose : bool, optional, default False
+    verbose : bool, optional, default False, print the segment length that is used
 
     Returns
     -------
@@ -160,7 +176,7 @@ def split_to_pars(
     return paragraphs
 
 
-def print_pdf_margin_info(the_pdf):
+def print_pdf_margin_info(the_pdf: FPDF) -> None:
     """
     print_pdf_margin_info - prints the margins of the pdf
 
@@ -183,10 +199,15 @@ def print_pdf_margin_info(the_pdf):
     print(f"the total useable space is {writeable_space} mm ")
 
 
-def p_outside(pdf, text, **kwargs):
+def p_outside(pdf: FPDF, text: str, **kwargs: Any) -> None:
     """
-    p_outside - prints text outside the margins of the pdf
+    p_outside - prints text across the full width between the margins of the pdf, then moves to the start of the next line
 
+    Parameters
+    ----------
+    pdf : FPDF object, the pdf to print the text to. Uses its current font and position
+    text : str, the text to print, wrapped if it is longer than one line
+    kwargs : Any, optional, more arguments for FPDF.multi_cell, e.g. align or link. w, h, text, new_x and new_y are already set, so passing them fails
     """
     # if you want to set align="C" you need to pass it in as a **kwargs
     pdf.multi_cell(
@@ -194,14 +215,21 @@ def p_outside(pdf, text, **kwargs):
     )
 
 
-def render_toc(pdf, outline, title="Table of Contents", verbose=False):
+def render_toc(
+    pdf: FPDF,
+    outline: "list[OutlineSection]",
+    title: str = "Table of Contents",
+    verbose: bool = False,
+) -> None:
     """
     render_toc - renders the outline of the pdf
 
     Parameters
     ----------
     pdf : FPDF object, the pdf to render the outline for
-    outline : list of dicts, the outline to render
+    outline : list of fpdf.outline.OutlineSection, the outline to render, one entry per section
+    title : str, optional, default "Table of Contents", the title above the entries
+    verbose : bool, optional, default False, not used
     """
     # configure params
     pdf.y += TOC_SPACE_ABOVE_TITLE

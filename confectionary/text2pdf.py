@@ -29,7 +29,12 @@ from confectionary.utils import (
 )
 
 
-def save_pdf(pdf: PDF, output_dir, detailed_timestamp=True, be_verbose=False):
+def save_pdf(
+    pdf: PDF,
+    output_dir: str | Path,
+    detailed_timestamp: bool = True,
+    be_verbose: bool = False,
+) -> Path:
     """
     save_pdf - writes the PDF to a file that is named after its key phrase, timestamp, and margin type
 
@@ -59,20 +64,20 @@ def save_pdf(pdf: PDF, output_dir, detailed_timestamp=True, be_verbose=False):
 
 def str_to_pdf(
     text: str,
-    output_dir=None,
+    output_dir: str | Path | None = None,
     key_phrase: str | None = None,
-    create_ewriter_notes=False,
-    do_paragraph_splitting=True,
-    word2vec_model="glove-wiki-gigaword-100",
-    be_verbose=False,
-):
+    create_ewriter_notes: bool = False,
+    do_paragraph_splitting: bool = True,
+    word2vec_model: str = "glove-wiki-gigaword-100",
+    be_verbose: bool = False,
+) -> Path:
     """
     str_to_pdf - the most basic version, creates a PDF with no table of contents with a string as input.
 
     Parameters
     ----------
     text : str, required, the text to be converted to PDF
-    output_dir : str, optional, the directory to write the output PDF to. Defaults to None, which will write to the current working directory.
+    output_dir : str or pathlib.Path, optional, the directory to write the output PDF to. Defaults to None, which will write to the current working directory.
     key_phrase : str, optional, the key phrase to be used to identify the file. Defaults to None, which will use the timestamp.
     create_ewriter_notes : bool, optional, whether to create ewriter notes. Defaults to False.
     do_paragraph_splitting : bool, optional, whether to split the text into paragraphs. Defaults to True.
@@ -117,28 +122,29 @@ def str_to_pdf(
 
 
 def file_to_pdf(
-    filepath,
-    output_dir=None,
+    filepath: str | Path,
+    output_dir: str | Path | None = None,
     key_phrase: str | None = None,
     intro_text: str | None = None,
-    create_ewriter_notes=False,
-    do_paragraph_splitting=True,
-    word2vec_model="glove-wiki-gigaword-100",
-    keywords_enabled=True,
-    be_verbose=False,
-):
+    create_ewriter_notes: bool = False,
+    do_paragraph_splitting: bool = True,
+    word2vec_model: str = "glove-wiki-gigaword-100",
+    keywords_enabled: bool = True,
+    be_verbose: bool = False,
+) -> Path:
     """
     file_to_pdf - create a pdf from a single text file.
 
     Parameters
     ----------
-    filepath : str, required, the path to the file to be converted to PDF.
-    output_dir : str, optional, the directory to write the output PDF to. Defaults to None, which will write to the directory of the input file.
+    filepath : str or pathlib.Path, required, the path to the file to be converted to PDF.
+    output_dir : str or pathlib.Path, optional, the directory to write the output PDF to. Defaults to None, which will write to the directory of the input file.
     key_phrase : str, optional, the key phrase to be used to identify the file. Defaults to None, which will use the filename.
     intro_text : str, optional, the text to be added to the beginning of the file. Defaults to None, which will not add any text.
     create_ewriter_notes : bool, optional, whether to create ewriter notes. Defaults to False.
     do_paragraph_splitting : bool, optional, whether to split the text into paragraphs. Defaults to True.
     word2vec_model : str, optional, the word2vec model to use. Defaults to "glove-wiki-gigaword-100".
+    keywords_enabled : bool, optional, whether to add keywords to the end of a long text. Defaults to True.
     be_verbose : bool, optional, whether to print verbose output. Defaults to False.
 
     Returns
@@ -180,31 +186,31 @@ def file_to_pdf(
 
 
 def dir_to_pdf(
-    input_dir,
-    output_dir=None,
+    input_dir: str | Path,
+    output_dir: str | Path | None = None,
     extension: str = ".txt",
-    recurse=False,
+    recurse: bool = False,
     key_phrase: str | None = None,
     intro_text: str | None = None,
     toc_comments: str | None = None,
-    create_ewriter_notes=False,
-    do_paragraph_splitting=True,
-    word2vec_model="glove-wiki-gigaword-100",
-    keywords_enabled=True,
-    be_verbose=False,
-):
+    create_ewriter_notes: bool = False,
+    do_paragraph_splitting: bool = True,
+    word2vec_model: str = "glove-wiki-gigaword-100",
+    keywords_enabled: bool = True,
+    be_verbose: bool = False,
+) -> Path:
     """
     dir_to_pdf - converts all files in a directory 'input_dir' with extension 'extension' to a single pdf.
 
     Parameters
     ----------
     input_dir : str or pathlib.Path, the path to the directory containing the files to convert into a single PDF.
-    output_dir : str or pathlib.Path, optional, the path to the directory to write the output files to. Defaults to input_dir
+    output_dir : str or pathlib.Path, optional, the path to the directory to write the output to, in a subfolder named "text-to-PDF". Defaults to input_dir
     extension : str, optional, the extension of the files to convert when iterating through the directory. Defaults to ".txt".
     recurse : bool, optional, whether to load files recursively from the input directory. Defaults to False
     key_phrase : str, optional, the key phrase to identify the conversion instance. Defaults to None
-    intro_text : str, optional, the text to be written at the top of the output file. Defaults to None
-    toc_comments : str, optional, the text to be written at the bottom of the output file. Defaults to None
+    intro_text : str, optional, the text to be written at the top of the output file. Defaults to None, which will name the folder that the text was loaded from
+    toc_comments : str, optional, the text to be written below intro_text, above the table of contents. Defaults to None, which will explain how to use its links
     create_ewriter_notes : bool, optional, whether to write the output to ewriter format (narrow text width). Defaults to False
     do_paragraph_splitting : bool, optional, whether to split the text into paragraphs. Defaults to True
     word2vec_model : str, optional, the word2vec model to use. Defaults to "glove-wiki-gigaword-100".
@@ -214,6 +220,10 @@ def dir_to_pdf(
     Returns
     -------
     pathlib.Path, the path to the output file
+
+    Raises
+    ------
+    FileNotFoundError, if there are no files with the extension in input_dir, or there is no model named word2vec_model
     """
 
     src_dir = Path(input_dir)
@@ -277,6 +287,7 @@ def dir_to_pdf(
         std_thresh=next_page_entries,
         verbose=be_verbose,
     )
+    pdf.toc_page = pdf.page_no()
     pdf.insert_toc_placeholder(render_toc, pages=toc_pages)
 
     seq2replace = get_seq2replace()  # define words to replace in the chapter names
@@ -303,9 +314,13 @@ def dir_to_pdf(
     return save_pdf(pdf, out_p_full, detailed_timestamp=False, be_verbose=be_verbose)
 
 
-def get_parser():
+def get_parser() -> argparse.ArgumentParser:
     """
     get_parser - a helper function for the argparse module
+
+    Returns
+    -------
+    argparse.ArgumentParser, the parser for the command line options
     """
     parser = argparse.ArgumentParser(
         prog="confectionary",

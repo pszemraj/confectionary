@@ -4,9 +4,11 @@ This module contains the class PDF. It is used to generate a PDF report from a l
 
 import math
 import urllib.request
+from pathlib import Path
 
 from cleantext import clean
 from fpdf import FPDF, TextStyle
+from gensim.models import KeyedVectors
 
 from confectionary.report_generation import load_word2vec_model, split_to_pars
 from confectionary.utils import (
@@ -19,12 +21,9 @@ from confectionary.utils import (
 
 class PDF(FPDF):
     """
-    PDF - instance of the class FPDF
+    PDF - subclass of FPDF with a header and footer on each page, and methods to add titles, text, and chapters
     note, A4 dimensions in mm are: 210 wide x 297 long
     helpful doc: https://py-pdf.github.io/fpdf2/
-    Parameters
-    ----------
-    FPDF : class, optional, default FPDF, the class FPDF
     """
 
     def __init__(
@@ -33,11 +32,11 @@ class PDF(FPDF):
         unit: str = "mm",
         format: str = "A4",
         key_phrase: str = "text2pdf",
-        is_ewriter=False,
+        is_ewriter: bool = False,
         bottom_margin: int = 10,
-        split_paragraphs=True,
-        keywords_enabled=True,
-    ):
+        split_paragraphs: bool = True,
+        keywords_enabled: bool = True,
+    ) -> None:
         """
         __init__ - initialize the PDF class
 
@@ -46,7 +45,7 @@ class PDF(FPDF):
         :param str format: the page format of the PDF default "A4"
         :param str key_phrase: the key phrase to be used in the footer, default "text2pdf"
         :param bool is_ewriter: if True, set margins large (narrow text columns), default False
-        :param int bottom_margin: the bottom margin of the PDF (in mm), default 10
+        :param int bottom_margin: how far above the bottom edge of the page the footer starts (in mm), default 10
         :param bool split_paragraphs: if True, performs paragraph splitting from raw text, default True
         :param bool keywords_enabled: if True, performs keyword extraction from raw text, default True
         """
@@ -55,21 +54,34 @@ class PDF(FPDF):
         self.is_ewriter = is_ewriter
         self.bottom_margin = bottom_margin
         self.split_paragraphs = split_paragraphs
-        self.wrdvecs = None
+        self.wrdvecs: KeyedVectors | None = None
         self.keywords_enabled = keywords_enabled
+        self.toc_page = 1  # the page that the footers link to
 
-    def normalize_text(self, text: str):
+    def normalize_text(self, text: str) -> str:
         """
         normalize_text - called by FPDF on all text it prints. The built-in fonts only cover latin-1, so replace
                         other characters instead of raising an exception.
+
+        Parameters
+        ----------
+        text : str, the text to be printed
+
+        Returns
+        -------
+        str, the text to print. Unchanged if the current font is a TrueType font
         """
         if not self.is_ttf_font:
             text = to_latin1(text)
         return super().normalize_text(text)
 
     def header(
-        self, top_margin=10, header_text="", header_font_size=8, header_font_style="I"
-    ):
+        self,
+        top_margin: int = 10,
+        header_text: str = "",
+        header_font_size: int = 8,
+        header_font_style: str = "I",
+    ) -> None:
         """
         header - add a header to the PDF
 
@@ -82,12 +94,13 @@ class PDF(FPDF):
         """
         self.set_y(top_margin)  # set 1 CM from the top
         self.set_font("helvetica", header_font_style, header_font_size)
+        self.set_text_color(0)  # the text on the previous page may have another color
         th = self.font_size  # Text height
 
         self.cell(
             0,
             h=th,
-            text=f"{header_text} Created {get_timestamp()}",
+            text=f"{header_text} Created {get_timestamp()}".strip(),
             new_x="LMARGIN",
             new_y="NEXT",
             align="R",
@@ -104,8 +117,12 @@ class PDF(FPDF):
         self.rect(x=x_margin_L, y=start_box, w=usable_x, h=usable_y, style="D")
 
     def footer(
-        self, footer_text="", footer_font_size=8, footer_font_style="I", text_color=128
-    ):
+        self,
+        footer_text: str = "",
+        footer_font_size: int = 8,
+        footer_font_style: str = "I",
+        text_color: int = 128,
+    ) -> None:
         """
         footer - add a footer to the PDF
 
@@ -127,36 +144,41 @@ class PDF(FPDF):
 
         # set link to TOC
         TOC_link = self.add_link()
-        self.set_link(TOC_link, page=1)
+        self.set_link(TOC_link, page=self.toc_page)
 
-        total_footer = f"{footer_text} - {self.key_phrase} - Page {self.page_no()}"
+        total_footer = f"{self.key_phrase} - Page {self.page_no()}"
+        if footer_text:
+            total_footer = f"{footer_text} - {total_footer}"
         self.cell(w=0, h=th, text=total_footer, link=TOC_link, align="R")
 
-    def update_margins(self):
+    def update_margins(self) -> None:
         """
-        update_margins - update the margins of the PDF, based assigned margins
+        update_margins - update the margins of the PDF. The left and right margins are 10, or about a quarter of the
+                        page width if is_ewriter is True. The top margin is 20, and the text ends 10 above the
+                        footer (in mm by default)
         """
         if self.is_ewriter:
             print("EWriter mode - setting margins large")
 
-            # narrow text column: a third of the page, plus a bit
+            # narrow text column: about half of the page
             leftright_width = math.floor(self.w / 3) * 0.75
         else:
             leftright_width = 10
         self.set_margins(left=leftright_width, top=20)
-        self.set_auto_page_break(True, margin=20)
+        # end the text where the box around it ends, see header()
+        self.set_auto_page_break(True, margin=self.bottom_margin + 10)
 
     def update_title_formats(
         self,
-        font_family="Helvetica",
-        main_title_font_size=24,
-        main_title_font_style="B",
-        sub_title_font_size=20,
-        sub_title_font_style="B",
-        do_underline=False,
-    ):
+        font_family: str = "Helvetica",
+        main_title_font_size: int = 24,
+        main_title_font_style: str = "B",
+        sub_title_font_size: int = 20,
+        sub_title_font_style: str = "B",
+        do_underline: bool = False,
+    ) -> None:
         """
-        update_title_formats - update the title formats of the PDF, based assigned formats. Titles line up with the
+        update_title_formats - update the title formats of the PDF, based on assigned formats. Titles line up with the
                                 current margins, so call this after update_margins()
 
         Parameters
@@ -194,20 +216,23 @@ class PDF(FPDF):
             ),
         )
 
-    def init_word2vec(self, word2vec_model="glove-wiki-gigaword-100"):
+    def init_word2vec(self, word2vec_model: str = "glove-wiki-gigaword-100") -> None:
         """
-        init_word2vec - initialize the word2vec model
+        init_word2vec - initialize the word2vec model. Does nothing if a model is already loaded, even if
+                        word2vec_model names a different one
 
         Parameters
         ----------
-        word2vec_model : str, optional, default "glove-wiki-gigaword-100", the word2vec model to use. loaded from gensim API.
+        word2vec_model : str, optional, default "glove-wiki-gigaword-100", the word2vec model to use. loaded from gensim API,
+                        unless it is the path to a saved .pkl file
         """
         if self.wrdvecs is None:
             self.wrdvecs = load_word2vec_model(word2vec_model=word2vec_model)
 
-    def chapter_title(self, num: int, label: str):
+    def chapter_title(self, num: int, label: str) -> None:
         """
-        chapter_title - add a chapter title to the PDF
+        chapter_title - add a chapter title to the PDF and its outline. Call update_title_formats() first, otherwise
+                        the title is only in the outline and not on the page
 
         Parameters
         ----------
@@ -219,9 +244,17 @@ class PDF(FPDF):
         self.start_section(total_title)
         self.ln(4)
 
-    def _write_paragraphs(self, text, line_height, word2vec_model):
+    def _write_paragraphs(
+        self, text: str, line_height: float, word2vec_model: str
+    ) -> None:
         """
         _write_paragraphs - split text into paragraphs, and add them to the PDF
+
+        Parameters
+        ----------
+        text : str, the text to be split and added
+        line_height : float, the height of each line, in the unit of the PDF
+        word2vec_model : str, the word2vec model to split with. Ignored if a model is already loaded
         """
         self.init_word2vec(word2vec_model=word2vec_model)
         for par in split_to_pars(text, wordvectors=self.wrdvecs):
@@ -234,9 +267,16 @@ class PDF(FPDF):
         line_height: float,
         word2vec_model: str,
         keyword_threshold: int,
-    ):
+    ) -> None:
         """
         _write_chapter_body - add the text of a chapter to the PDF in the current font, followed by its keywords
+
+        Parameters
+        ----------
+        text : str, the text of the chapter
+        line_height : float, the height of each line, in the unit of the PDF
+        word2vec_model : str, the word2vec model to use. Only needed if self.split_paragraphs is True
+        keyword_threshold : int, keywords are only added to texts with more characters than this
         """
         if self.split_paragraphs:
             self._write_paragraphs(text, line_height, word2vec_model)
@@ -257,21 +297,22 @@ class PDF(FPDF):
 
     def chapter_body_filepath(
         self,
-        filepath,
-        collapse_source_newlines=True,
-        verbose=False,
-        std_font=14,
-        word2vec_model="glove-wiki-gigaword-100",
+        filepath: str | Path,
+        collapse_source_newlines: bool = True,
+        verbose: bool = False,
+        std_font: int = 14,
+        word2vec_model: str = "glove-wiki-gigaword-100",
         keyword_threshold: int = 1500,
-    ):
+    ) -> None:
         """
         chapter_body_filepath - read in a file and add to the PDF as a chapter
 
         Parameters
         ----------
-        filepath : str, filepath to the file to be added to the PDF
-        verbose : bool, optional, by default False
-        std_font : int, optional, by default 14
+        filepath : str or pathlib.Path, filepath to the file to be added to the PDF
+        collapse_source_newlines : bool, optional, by default True, replace the line breaks in the file with spaces
+        verbose : bool, optional, by default False, print the value of collapse_source_newlines
+        std_font : int, optional, by default 14, the font size of the text
         word2vec_model : str, optional, default "glove-wiki-gigaword-100", the word2vec model to use. loaded from gensim API.
         keyword_threshold : int, optional, default 1500, the threshold in chars for adding keywords to the PDF
         """
@@ -298,16 +339,17 @@ class PDF(FPDF):
     def chapter_body_fromURL(
         self,
         aURL: str,
-        word2vec_model="glove-wiki-gigaword-100",
+        word2vec_model: str = "glove-wiki-gigaword-100",
         keyword_threshold: int = 1500,
-    ):
+    ) -> None:
         """
         chapter_body_fromURL - read in a URL and add to the PDF as a chapter
 
         Parameters
         ----------
-        aURL : str, the URL to be added to the PDF
+        aURL : str, the URL to be added to the PDF. Should be plain text, HTML tags are not removed
         word2vec_model : str, optional, default "glove-wiki-gigaword-100", the word2vec model to use. loaded from gensim API.
+        keyword_threshold : int, optional, default 1500, the threshold in chars for adding keywords to the PDF
         """
 
         with urllib.request.urlopen(aURL, timeout=30) as response:
@@ -322,19 +364,19 @@ class PDF(FPDF):
 
     def print_chapter(
         self,
-        filepath,
+        filepath: str | Path,
         num: int,
         title: str = "",
-        word2vec_model="glove-wiki-gigaword-100",
-        new_page=True,
-    ):
+        word2vec_model: str = "glove-wiki-gigaword-100",
+        new_page: bool = True,
+    ) -> None:
         """
-        print_chapter is a wrapper for chapter_body that takes a filepath, title, and number, and prints the chapter
+        print_chapter is a wrapper for chapter_body_filepath that takes a filepath, title, and number, and prints the chapter
 
-        :param fname: filepath to text file to be added to the PDF
+        :param filepath: filepath to text file to be added to the PDF
         :param num: chapter number
         :param title: chapter title, optional, default ""
-        :param word2vec_model: word2vec model to use if splitting paragrapgs, default is "glove-wiki-gigaword-100"
+        :param word2vec_model: word2vec model to use if splitting paragraphs, default is "glove-wiki-gigaword-100"
         :param new_page: whether to start the chapter on a new page, default is True
 
         :return: None
@@ -349,13 +391,13 @@ class PDF(FPDF):
 
     def print_chapter_URL(
         self,
-        theURL,
+        theURL: str,
         num: int,
         title: str = "",
-        word2vec_model="glove-wiki-gigaword-100",
-    ):
+        word2vec_model: str = "glove-wiki-gigaword-100",
+    ) -> None:
         """
-        print_chapter_URL is a wrapper for chapter_body that takes a URL, title, and number, and prints the chapter from the URL
+        print_chapter_URL is a wrapper for chapter_body_fromURL that takes a URL, title, and number, and prints the chapter from the URL
 
         Parameters
         ----------
@@ -371,9 +413,13 @@ class PDF(FPDF):
             word2vec_model=word2vec_model,
         )
 
-    def figure_title(self, title: str):
+    def figure_title(self, title: str) -> None:
         """
         figure_title - add a figure title to the PDF
+
+        Parameters
+        ----------
+        title : str, the title to be written
         """
         self.set_font("helvetica", "B", 14)
         th = self.font_size  # Text height
@@ -382,7 +428,9 @@ class PDF(FPDF):
         )
         self.ln()  # Line break
 
-    def write_big_title(self, a_title: str, font_size=24, font_style="B"):
+    def write_big_title(
+        self, a_title: str, font_size: int = 24, font_style: str = "B"
+    ) -> None:
         """
         write_big_title - write a big title to the PDF, typically the title of the document.
 
@@ -411,8 +459,8 @@ class PDF(FPDF):
         the_text: str,
         the_size: int = 12,
         split_paragraphs: bool = False,
-        word2vec_model="glove-wiki-gigaword-100",
-    ):
+        word2vec_model: str = "glove-wiki-gigaword-100",
+    ) -> None:
         """
         generic_text - write a generic text to the PDF
 
@@ -433,9 +481,11 @@ class PDF(FPDF):
                 w=0, h=th, text=the_text, new_x="LMARGIN", new_y="NEXT", align="L"
             )
 
-    def comment_text(self, the_text: str, the_size: int = 12, preamble="PLEASE NOTE: "):
+    def comment_text(
+        self, the_text: str, the_size: int = 12, preamble: str = "PLEASE NOTE: "
+    ) -> None:
         """
-        comment_text is a wrapper for generic_text that adds a comment to the pdf.
+        comment_text adds a comment to the pdf, in bold brown Courier. The text color is black afterwards.
 
         Parameters
         ----------
