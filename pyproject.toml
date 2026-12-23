@@ -22,14 +22,14 @@ classifiers = [
 requires-python = ">=3.11"
 dependencies = [
     "clean-text>=0.7.1",
-    "fpdf2>=2.8.8",         # CVE-2026-114609, CVE-2026-114610
+    "fpdf2>=2.8.8",
     "gensim>=4.4.0",
     "joblib>=1.5.0",
     "natsort>=8.4.0",
     "scikit-learn>=1.7.0",
     "segtok>=1.5.11",
     "textsplit>=0.5",
-    "tqdm>=4.66.3",         # CVE-2024-34062
+    "tqdm>=4.66.3",
     "wordninja>=2.0.0",
     "yake>=0.7.3",
 ]
