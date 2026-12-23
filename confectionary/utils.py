@@ -4,12 +4,11 @@ This file contains utility functions for the project.
 
 import os
 import pprint as pp
-import random
 import re
 import shutil
-import warnings
+import unicodedata
 from datetime import datetime
-from os.path import join
+from functools import lru_cache
 from pathlib import Path
 
 import gensim.downloader as api
@@ -18,16 +17,42 @@ import yake
 from cleantext import clean
 from natsort import natsorted
 
+# Common characters missing from latin-1 that have no ASCII decomposition in Unicode.
+_LATIN1_SUBSTITUTES = str.maketrans(
+    {
+        "\u2010": "-",  # hyphen
+        "\u2011": "-",  # non-breaking hyphen
+        "\u2012": "-",  # figure dash
+        "\u2013": "-",  # en dash
+        "\u2014": "-",  # em dash
+        "\u2015": "-",  # horizontal bar
+        "\u2212": "-",  # minus sign
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2022": "\u00b7",  # bullet -> middle dot
+        "\u20ac": "EUR",
+        "Ł": "L",
+        "ł": "l",
+        "ı": "i",
+        "Đ": "D",
+        "đ": "d",
+        "Œ": "OE",
+        "œ": "oe",
+    }
+)
+
 
 def get_user():
     """get_user - returns the username of the user running the script"""
     try:
         return os.getlogin()
-    except Exception:
+    except OSError:
         return "unknown"
 
 
-def get_seq2replace(additional_terms: list = None):
+def get_seq2replace(additional_terms: list | None = None):
     """
     get_seq2replace - returns a list of terms to be replaced from text. This is used to remove "filename" stopwords from the text.
 
@@ -68,21 +93,66 @@ def get_first_number(my_string: str):
 
     Returns
     -------
-    int, first number found in the string
+    int or None, first number found in the string, None if there isn't one
     """
     search = re.search(r"\d+", my_string)
-    if search is None:
-        warnings.warn(
-            "No number found in string: {}, returning random".format(my_string)
-        )
-        return random.randint(0, 10**8)
-    else:
-        return int(search.group(0))
+    return None if search is None else int(search.group(0))
+
+
+def remove_terms(string: str, terms: list):
+    """
+    remove_terms - remove each term from a string where it stands alone. For example, removing "sum" and "con"
+            changes "sum_economics" to "economics", not to "eomics"
+
+    Parameters
+    ----------
+    string : str, required, input string
+    terms : list, required, terms to be removed
+
+    Returns
+    -------
+    str, the string without the terms, with underscores and repeated spaces collapsed to one space
+    """
+    for term in terms:
+        pattern = re.escape(term)
+        if term.isalnum():
+            pattern = rf"(?<![^\W_]){pattern}(?![^\W_])"
+        string = re.sub(pattern, " ", string, flags=re.IGNORECASE)
+    return re.sub(r"[\s_]+", " ", string).strip(" -")
+
+
+@lru_cache(maxsize=4096)
+def _char_to_latin1(char: str):
+    decomposed = unicodedata.normalize("NFKD", char)
+    ascii_char = clean(decomposed, lower=False, normalize_whitespace=False)
+    if ascii_char.isascii() and ascii_char:
+        return ascii_char
+    # mark lost letters, numbers, math and currency symbols; drop emoji and invisible characters
+    category = unicodedata.category(char)
+    return "?" if category[0] in "LN" or category in ("Sm", "Sc") else ""
+
+
+def to_latin1(text: str):
+    """
+    to_latin1 - replace characters outside of latin-1 (all that the built-in PDF fonts can print) with their closest
+            equivalent. Letters and symbols without one become "?", emoji and invisible characters are dropped.
+
+    Parameters
+    ----------
+    text : str, required, input text
+
+    Returns
+    -------
+    str, text that can be encoded as latin-1
+    """
+    text = unicodedata.normalize("NFC", text).translate(_LATIN1_SUBSTITUTES)
+    return re.sub(r"[^\x00-\xff]", lambda m: _char_to_latin1(m.group()), text)
 
 
 def fix_punct_spaces(string: str):
     """
-    fix_punct_spaces - replace spaces around punctuation with punctuation. For example, "hello , there" -> "hello, there"
+    fix_punct_spaces - remove stray spaces before punctuation, and add missing ones between sentences. For example,
+            "hello , there.General" -> "hello, there. General". Numbers, abbreviations and URLs are left alone.
 
     Parameters
     ----------
@@ -92,9 +162,16 @@ def fix_punct_spaces(string: str):
     -------
     str, corrected string
     """
-
-    fix_spaces = re.compile(r"\s*([?!.,]+(?:\s+[?!.,]+)*)\s*")
-    string = fix_spaces.sub(lambda x: "{} ".format(x.group(1).replace(" ", "")), string)
+    # "hello , there" / "what ? !" -> "hello, there" / "what?!"
+    string = re.sub(
+        r"[ \t]+([?!.,]+(?:[ \t]+[?!.,]+)*)(?=\s|$)",
+        lambda m: re.sub(r"\s", "", m.group(1)),
+        string,
+    )
+    # "hello ,there" -> "hello, there"
+    string = re.sub(r"[ \t]+([?!,]+)(?=[^\W\d])", r"\1 ", string)
+    # "hello.There" -> "hello. There"
+    string = re.sub(r"(?<=[a-z][a-z])([?!.,]+)(?=[A-Z][a-z]+\b[^.])", r"\1 ", string)
     string = string.replace(" ' ", "'")
     string = string.replace(' " ', '"')
     string = string.replace("- _", "-")
@@ -137,29 +214,29 @@ def dict_sort_by_vals(d: dict):
 
 def load_files_ext(target_dir, ext: str, recursive=False, verbose=False):
     """
-    load_files_ext - loads all files with a given extension from a directory, optionally recursively. It then returns a list of the files that is sorted by name.
+    load_files_ext - finds all files with a given extension in a directory, optionally recursively.
 
-    :param path: Path to the files.
-    :param ext: Extension of the files. e.g. 'txt'
+    :param target_dir: Path to the files.
+    :param ext: Extension of the files, not case sensitive. e.g. 'txt'
     :param recursive: If True, the function will recursively search for files.
 
-    :return: List of files, sorted by the first number found in the filename.
+    :return: List of files, sorted by the first number found in the filename and then by path. Files without a number come last.
     """
     target_dir = Path(target_dir)
-    ext = ext.replace(".", "")  # make sure extension is lowercase and without dot
-    files = []
+    ext = f".{ext.lstrip('.')}".lower()
     if verbose:
-        print("Loading files from {} with extension {}".format(target_dir, ext))
-    if recursive:
-        for file in target_dir.glob("**/*." + ext):
-            files.append(file)
-    else:
-        for file in target_dir.glob("*." + ext):
-            files.append(file)
-    ids = [get_first_number(file.name) for file in files]
-    my_dict = dict(zip(files, ids))
-    sorted_dict = dict_sort_by_vals(my_dict)
-    return sorted_dict.keys()
+        print(f"Loading files from {target_dir} with extension {ext}")
+    files = [
+        file
+        for file in target_dir.glob("**/*" if recursive else "*")
+        if file.name.lower().endswith(ext) and file.is_file()
+    ]
+
+    def sort_key(file):
+        number = get_first_number(file.name)
+        return float("inf") if number is None else number, str(file)
+
+    return natsorted(files, key=sort_key)
 
 
 def get_timestamp(detailed=False):
@@ -296,7 +373,7 @@ def beautify_filename(
 def simple_rename(
     filepath,
     header: str = "",
-    max_char_orig: int = None,
+    max_char_orig: int | None = None,
     target_ext: str = ".txt",
     no_ext: bool = False,
 ):
@@ -340,28 +417,18 @@ def move2completed(from_dir, filename, new_folder="completed", verbose=False):
     new_folder : str, optional, the name of the new directory to move the file to, defaults to "completed"
     verbose : bool, optional, whether to print the file moved, defaults to False
     """
-
-    # this is the better version
-    old_filepath = join(from_dir, filename)
-
-    new_filedirectory = join(from_dir, new_folder)
-
-    if not os.path.isdir(new_filedirectory):
-        os.mkdir(new_filedirectory)
-        if verbose:
-            print("created new directory for files at: \n", new_filedirectory)
-
-    new_filepath = join(new_filedirectory, filename)
+    old_filepath = Path(from_dir) / filename
+    new_filedirectory = Path(from_dir) / new_folder
+    new_filedirectory.mkdir(parents=True, exist_ok=True)
+    new_filepath = new_filedirectory / filename
 
     try:
         shutil.move(old_filepath, new_filepath)
-        print("successfully moved the file {} to */completed.".format(filename))
-    except:
-        print(
-            "ERROR! unable to move file to \n{}. Please investigate".format(
-                new_filepath
-            )
-        )
+    except OSError as e:
+        print(f"ERROR! unable to move file to \n{new_filepath}: {e}")
+        return
+    if verbose:
+        print(f"successfully moved the file {filename} to {new_filedirectory}")
 
 
 def digest_txt_directory(src_dir, identifer="", verbose=False, make_folder=False):
@@ -382,29 +449,24 @@ def digest_txt_directory(src_dir, identifer="", verbose=False, make_folder=False
     Returns
     -------
     digest_file : str
-        the digest file name
+        the path to the digest file
     """
+    src_dir = Path(src_dir)
+    digest_dir = src_dir / f"{identifer}_digest" if make_folder else src_dir
+    digest_dir.mkdir(parents=True, exist_ok=True)
+    digest_file_path = digest_dir / f"{identifer}_digest.txt"
 
-    digest_file = identifer + "_digest.txt"
-    digest_file_path = join(src_dir, digest_file)
-
-    if make_folder:
-        digest_folder = identifer + "_digest"
-        digest_folder_path = join(src_dir, digest_folder)
-        if not os.path.isdir(digest_folder_path):
-            os.mkdir(digest_folder_path)
-
-    with open(digest_file_path, "w") as f:
-        for filename in os.listdir(src_dir):
-            if filename.endswith(".txt"):
-                with open(join(src_dir, filename), "r") as f2:
-                    f.write(f2.read())
-                    f.write("\n\n")
+    # list the sources first, so that the digest doesn't include itself
+    sources = [f for f in load_files_ext(src_dir, "txt") if f != digest_file_path]
+    with open(digest_file_path, "w", encoding="utf-8") as f:
+        for source in sources:
+            f.write(source.read_text(encoding="utf-8", errors="ignore"))
+            f.write("\n\n")
 
     if verbose:
         print("created digest file at: \n", digest_file_path)
 
-    return digest_file_path
+    return str(digest_file_path)
 
 
 def chunks(lst, n):
@@ -437,9 +499,9 @@ def create_kw_extractor(
     return yake.KeywordExtractor(
         lan=language,
         n=max_ngram_size,
-        dedupLim=ddpt,
-        dedupFunc=deduplication_algo,
-        windowsSize=windowSize,
+        dedup_lim=ddpt,
+        dedup_func=deduplication_algo,
+        window_size=windowSize,
         top=numOfKeywords,
         features=None,
     )
@@ -462,7 +524,7 @@ def find_text_keywords(body_text: str, yake_ex=None, return_list=False, verbose=
     """
     yake_ex = yake_ex or create_kw_extractor()
     keywords = yake_ex.extract_keywords(body_text)
-    kw_list = ["{} - {}".format(keywords.index(kw), kw[0]) for kw in keywords]
+    kw_list = [f"{i} - {kw[0]}" for i, kw in enumerate(keywords)]
     if return_list:
         return kw_list
     kw_string = ", ".join(kw_list)
@@ -476,10 +538,10 @@ def print_api_info(verbose=False):
 
     model_info = api.info()["models"]
 
-    labels = [m for m in model_info.keys()]
+    labels = list(model_info)
     print("Available word2vec models:")
     if verbose:
         pp.pprint(model_info)
-        print("See https://github.com/RaRe-Technologies/gensim-data for more info")
+        print("See https://github.com/piskvorky/gensim-data for more info")
     else:
         pp.pprint(labels)

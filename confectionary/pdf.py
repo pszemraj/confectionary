@@ -1,22 +1,27 @@
 """
 This module contains the class PDF. It is used to generate a PDF report from a list of entries.
 """
-import math
-import urllib
-from cleantext import clean
 
-import pandas as pd
-from fpdf import FPDF, TitleStyle
+import math
+import urllib.request
+
+from cleantext import clean
+from fpdf import FPDF, TextStyle
 
 from confectionary.report_generation import load_word2vec_model, split_to_pars
-from confectionary.utils import find_text_keywords, fix_punct_spaces, get_timestamp
+from confectionary.utils import (
+    find_text_keywords,
+    fix_punct_spaces,
+    get_timestamp,
+    to_latin1,
+)
 
 
 class PDF(FPDF):
     """
     PDF - instance of the class FPDF
     note, A4 dimensions in mm are: 210 wide x 297 long
-    helpful doc: https://pyfpdf.github.io/fpdf2/ReferenceManual.html
+    helpful doc: https://py-pdf.github.io/fpdf2/
     Parameters
     ----------
     FPDF : class, optional, default FPDF, the class FPDF
@@ -27,7 +32,6 @@ class PDF(FPDF):
         orientation: str = "P",
         unit: str = "mm",
         format: str = "A4",
-        font_cache_dir=None,
         key_phrase: str = "text2pdf",
         is_ewriter=False,
         bottom_margin: int = 10,
@@ -40,21 +44,28 @@ class PDF(FPDF):
         :param str orientation: the orientation of the PDF default "P"
         :param str unit: the unit of the PDF default "mm"
         :param str format: the page format of the PDF default "A4"
-        :param pathlike font_cache_dir:  local directory - font cache, default None
         :param str key_phrase: the key phrase to be used in the footer, default "text2pdf"
         :param bool is_ewriter: if True, set margins large (narrow text columns), default False
         :param int bottom_margin: the bottom margin of the PDF (in mm), default 10
         :param bool split_paragraphs: if True, performs paragraph splitting from raw text, default True
         :param bool keywords_enabled: if True, performs keyword extraction from raw text, default True
         """
-        super().__init__(orientation, unit, format, font_cache_dir)
+        super().__init__(orientation, unit, format)
         self.key_phrase = key_phrase
         self.is_ewriter = is_ewriter
         self.bottom_margin = bottom_margin
         self.split_paragraphs = split_paragraphs
-        self.initialized_word2vec = False
         self.wrdvecs = None
         self.keywords_enabled = keywords_enabled
+
+    def normalize_text(self, text: str):
+        """
+        normalize_text - called by FPDF on all text it prints. The built-in fonts only cover latin-1, so replace
+                        other characters instead of raising an exception.
+        """
+        if not self.is_ttf_font:
+            text = to_latin1(text)
+        return super().normalize_text(text)
 
     def header(
         self, top_margin=10, header_text="", header_font_size=8, header_font_style="I"
@@ -76,18 +87,16 @@ class PDF(FPDF):
         self.cell(
             0,
             h=th,
-            txt=f"{header_text} Created {get_timestamp()}",
-            border="",
-            ln=1,
+            text=f"{header_text} Created {get_timestamp()}",
+            new_x="LMARGIN",
+            new_y="NEXT",
             align="R",
-            fill=False,
         )
 
         # add a rectangular border based on margins
         x_margin_L = self.l_margin
         x_margin_R = self.r_margin
         y_margin_T = self.t_margin
-        y_margin_B = self.b_margin
         footer_location = th + self.bottom_margin  # where to end on bottom of page
         usable_x = self.w - x_margin_L - x_margin_R
         usable_y = self.h - footer_location - y_margin_T
@@ -121,7 +130,7 @@ class PDF(FPDF):
         self.set_link(TOC_link, page=1)
 
         total_footer = f"{footer_text} - {self.key_phrase} - Page {self.page_no()}"
-        self.cell(w=0, h=th, txt=total_footer, border=0, ln=0, link=TOC_link, align="R")
+        self.cell(w=0, h=th, text=total_footer, link=TOC_link, align="R")
 
     def update_margins(self):
         """
@@ -130,24 +139,12 @@ class PDF(FPDF):
         if self.is_ewriter:
             print("EWriter mode - setting margins large")
 
-            # allocate margins
-            pdf_width = self.w
-            divided_space = math.floor(pdf_width / 3)
-            divided_space = divided_space * 0.75  # take a lower %
-
-            leftright_width = divided_space
-
-            self.l_margin = leftright_width
-            self.r_margin = leftright_width
-
-            self.t_margin = 20
-            self.b_margin = 20
+            # narrow text column: a third of the page, plus a bit
+            leftright_width = math.floor(self.w / 3) * 0.75
         else:
-            self.l_margin = 10
-            self.r_margin = 10
-
-            self.t_margin = 20
-            self.b_margin = 20
+            leftright_width = 10
+        self.set_margins(left=leftright_width, top=20)
+        self.set_auto_page_break(True, margin=20)
 
     def update_title_formats(
         self,
@@ -159,7 +156,8 @@ class PDF(FPDF):
         do_underline=False,
     ):
         """
-        update_title_formats - update the title formats of the PDF, based assigned formats
+        update_title_formats - update the title formats of the PDF, based assigned formats. Titles line up with the
+                                current margins, so call this after update_margins()
 
         Parameters
         ----------
@@ -173,25 +171,25 @@ class PDF(FPDF):
 
         self.set_section_title_styles(
             # Level 0 titles:
-            TitleStyle(
+            TextStyle(
                 font_family=font_family,
                 font_style=main_title_font_style,
                 font_size_pt=main_title_font_size,
                 color=0,  # black
                 underline=do_underline,
                 t_margin=10,
-                l_margin=10,
+                l_margin=self.l_margin,
                 b_margin=0,
             ),
             # Level 1 subtitles:
-            TitleStyle(
+            TextStyle(
                 font_family=font_family,
                 font_style=sub_title_font_style,
                 font_size_pt=sub_title_font_size,
                 color=128,
                 underline=do_underline,
                 t_margin=10,
-                l_margin=20,
+                l_margin=self.l_margin + 10,
                 b_margin=5,
             ),
         )
@@ -204,12 +202,8 @@ class PDF(FPDF):
         ----------
         word2vec_model : str, optional, default "glove-wiki-gigaword-100", the word2vec model to use. loaded from gensim API.
         """
-        if self.split_paragraphs and not self.initialized_word2vec:
-            gensim_model = load_word2vec_model(word2vec_model=word2vec_model)
-            self.wrdvecs = pd.DataFrame(
-                gensim_model.vectors, index=gensim_model.key_to_index
-            )
-            self.initialized_word2vec = True
+        if self.wrdvecs is None:
+            self.wrdvecs = load_word2vec_model(word2vec_model=word2vec_model)
 
     def chapter_title(self, num: int, label: str):
         """
@@ -221,11 +215,46 @@ class PDF(FPDF):
         label : str, the chapter label
         """
         self.set_font("Helvetica", "B", 14)
-        self.set_fill_color(200, 220, 255)
-        th = self.font_size
         total_title = f"Chapter {num} - {label.replace('_', ' ').strip()}"
         self.start_section(total_title)
         self.ln(4)
+
+    def _write_paragraphs(self, text, line_height, word2vec_model, use_punkt):
+        """
+        _write_paragraphs - split text into paragraphs, and add them to the PDF
+        """
+        self.init_word2vec(word2vec_model=word2vec_model)
+        for par in split_to_pars(text, wordvectors=self.wrdvecs, use_punkt=use_punkt):
+            self.multi_cell(w=0, h=line_height, text=" " * 8 + par.strip())
+            self.ln()
+
+    def _write_chapter_body(
+        self,
+        text: str,
+        line_height: float,
+        word2vec_model: str,
+        use_punkt: bool,
+        keyword_threshold: int,
+    ):
+        """
+        _write_chapter_body - add the text of a chapter to the PDF in the current font, followed by its keywords
+        """
+        if self.split_paragraphs:
+            self._write_paragraphs(text, line_height, word2vec_model, use_punkt)
+        else:
+            # "keep all text as one blob"
+            self.multi_cell(w=0, h=line_height, text=text)
+            self.ln()
+
+        if len(text) > keyword_threshold and self.keywords_enabled:
+            # add keywords generated by YAKE
+            self.generic_text(f"KeyWords:\n\t{find_text_keywords(text)}")
+            self.ln()
+
+        self.ln()
+        # Mention in italics
+        self.set_font("", "I")
+        self.cell(0, line_height, "(end of excerpt)")
 
     def chapter_body_filepath(
         self,
@@ -247,12 +276,11 @@ class PDF(FPDF):
         std_font : int, optional, by default 14
         word2vec_model : str, optional, default "glove-wiki-gigaword-100", the word2vec model to use. loaded from gensim API.
         use_punkt : bool, optional, default True, whether to use the Punkt sentence tokenizer
-        keywords_enabled : bool, optional, default True, whether to allow adding keywords to the PDF if it is over the keyword_threshold
         keyword_threshold : int, optional, default 1500, the threshold in chars for adding keywords to the PDF
         """
 
         with open(filepath, "r", encoding="UTF-8", errors="ignore") as f:
-            text = clean(f.read(), lower=False)  # Read text file
+            text = clean(f.read(), lower=False, to_ascii=False)  # Read text file
         # strip newlines
         if verbose:
             print(
@@ -262,41 +290,14 @@ class PDF(FPDF):
         text = fix_punct_spaces(text)
         # Times for reading
         self.set_font("Times", "", std_font)
-        # Text height. Add some millimeters for legibility
-        th = self.font_size + 0.75
-
-        enc_line = text.encode("latin-1", errors="replace")
-        decoded_line = enc_line.decode("latin-1")
-        if self.split_paragraphs:
-            self.init_word2vec(word2vec_model=word2vec_model)
-            paragraph_list = split_to_pars(
-                decoded_line, wordvectors=self.wrdvecs, use_punkt=use_punkt
-            )
-            for par in paragraph_list:
-                formatted_par = " " * 8 + par.strip()
-                self.multi_cell(w=0, h=th, txt=formatted_par, border=0)
-                self.ln()
-        else:
-
-            self.multi_cell(
-                w=0, h=th, txt=decoded_line, border=0
-            )  # "keep all text as one blob"
-            self.ln()
-
-        if len(text) > keyword_threshold and self.keywords_enabled:
-            # add keywords generated by YAKE
-            self.split_paragraphs = False
-            self.generic_text(
-                f"KeyWords:\n\t{find_text_keywords(text)}", split_paragraphs=False
-            )
-            self.split_paragraphs = True
-
-            self.ln()
-
-        self.ln()
-
-        self.set_font("", "I")
-        self.cell(0, th, "(end of excerpt)")
+        self._write_chapter_body(
+            text,
+            # Text height. Add some millimeters for legibility
+            line_height=self.font_size + 0.75,
+            word2vec_model=word2vec_model,
+            use_punkt=use_punkt,
+            keyword_threshold=keyword_threshold,
+        )
 
     def chapter_body_fromURL(
         self,
@@ -315,43 +316,16 @@ class PDF(FPDF):
         use_punkt : bool, optional, default True, whether to use the Punkt sentence tokenizer
         """
 
-        session = urllib.request.urlopen(aURL)
+        with urllib.request.urlopen(aURL, timeout=30) as response:
+            text = response.read().decode("utf-8", errors="ignore")
         self.set_font("Times", "", 10)
-        # Text height
-        th = self.font_size
-        text = session.read().decode("utf-8")
-        enc_line = text.encode("latin-1", errors="replace")
-        decoded_line = enc_line.decode("latin-1")
-        if self.split_paragraphs:
-            self.init_word2vec(word2vec_model=word2vec_model)
-            paragraph_list = split_to_pars(
-                decoded_line, wordvectors=self.wrdvecs, use_punkt=use_punkt
-            )
-            for par in paragraph_list:
-                formatted_par = " " * 8 + par.strip()
-                self.multi_cell(w=0, h=th, txt=formatted_par, border=0)
-                self.ln()
-        else:
-            # "keep all text as one blob"
-
-            self.multi_cell(w=0, h=th, txt=decoded_line, border=0)
-            self.ln()
-
-        if len(text) > keyword_threshold and self.keywords_enabled:
-
-            # add keywords generated by YAKE
-            self.split_paragraphs = False
-            self.generic_text(
-                f"KeyWords:\n\t{find_text_keywords(text)}", split_paragraphs=False
-            )
-            self.split_paragraphs = True
-
-            self.ln()
-
-        self.ln()
-        # Mention in italics
-        self.set_font("", "I")
-        self.cell(0, 5, "(end of excerpt)")
+        self._write_chapter_body(
+            text,
+            line_height=self.font_size,
+            word2vec_model=word2vec_model,
+            use_punkt=use_punkt,
+            keyword_threshold=keyword_threshold,
+        )
 
     def print_chapter(
         self,
@@ -360,6 +334,7 @@ class PDF(FPDF):
         title: str = "",
         word2vec_model="glove-wiki-gigaword-100",
         use_punkt=True,
+        new_page=True,
     ):
         """
         print_chapter is a wrapper for chapter_body that takes a filepath, title, and number, and prints the chapter
@@ -369,11 +344,12 @@ class PDF(FPDF):
         :param title: chapter title, optional, default ""
         :param word2vec_model: word2vec model to use if splitting paragrapgs, default is "glove-wiki-gigaword-100"
         :param use_punkt: whether to use the Punkt sentence tokenizer, default is True
-        :param keywords_enabled: whether to allow adding keywords to the PDF if it is over the keyword_threshold, default is True
+        :param new_page: whether to start the chapter on a new page, default is True
 
         :return: None
         """
-        self.add_page()
+        if new_page:
+            self.add_page()
         self.chapter_title(num, title)
         self.chapter_body_filepath(
             filepath,
@@ -399,7 +375,6 @@ class PDF(FPDF):
         title : str, optional, title of chapter
         word2vec_model : str, optional, word2vec model to use, by default "glove-wiki-gigaword-100"
         use_punkt : bool, optional, whether to use the Punkt sentence tokenizer, by default True
-        keywords_enabled : bool, optional, default True, whether to allow adding keywords to the PDF if it is over the keyword_threshold
         """
         self.add_page()
         self.chapter_title(num, title)
@@ -415,7 +390,9 @@ class PDF(FPDF):
         """
         self.set_font("helvetica", "B", 14)
         th = self.font_size  # Text height
-        self.multi_cell(w=0, h=th, txt=title, border="B", ln=1, align="L", fill=False)
+        self.multi_cell(
+            w=0, h=th, text=title, border="B", new_x="LMARGIN", new_y="NEXT", align="L"
+        )
         self.ln()  # Line break
 
     def write_big_title(self, a_title: str, font_size=24, font_style="B"):
@@ -431,7 +408,15 @@ class PDF(FPDF):
 
         self.set_font("Helvetica", font_style, font_size)
         th = self.font_size  # Text height
-        self.multi_cell(w=0, h=th, txt=a_title, border="B", ln=1, align="C", fill=False)
+        self.multi_cell(
+            w=0,
+            h=th,
+            text=a_title,
+            border="B",
+            new_x="LMARGIN",
+            new_y="NEXT",
+            align="C",
+        )
         self.ln()
 
     def generic_text(
@@ -449,27 +434,21 @@ class PDF(FPDF):
         ----------
         the_text : str, the text to be written
         the_size : int, optional, by default 12, the font size to be used
-        split_paragraphs : bool, optional, by default True, split the text into paragraphs
+        split_paragraphs : bool, optional, by default False, split the text into paragraphs
         word2vec_model : str, optional, by default "glove-wiki-gigaword-100", the word2vec model to be used
         use_punkt : bool, optional, by default True, use the Punkt sentence tokenizer
 
         """
         self.set_font("Times", "", the_size)
         th = self.font_size
-        if self.split_paragraphs or split_paragraphs:
-            self.init_word2vec(word2vec_model=word2vec_model)
-            paragraph_list = split_to_pars(
-                the_text, wordvectors=self.wrdvecs, use_punkt=use_punkt
+        if split_paragraphs:
+            self._write_paragraphs(the_text, th, word2vec_model, use_punkt)
+        else:
+            self.multi_cell(
+                w=0, h=th, text=the_text, new_x="LMARGIN", new_y="NEXT", align="L"
             )
-            for par in paragraph_list:
-                formatted_par = " " * 8 + par.strip()
-                self.multi_cell(w=0, h=th, txt=formatted_par, border=0)
-                self.ln()
-        self.multi_cell(w=0, h=th, txt=the_text, ln=1, align="L")
 
-    def comment_text(
-        self, the_text: str, the_size: int = 12, preamble="**PLEASE NOTE:** "
-    ):
+    def comment_text(self, the_text: str, the_size: int = 12, preamble="PLEASE NOTE: "):
         """
         comment_text is a wrapper for generic_text that adds a comment to the pdf.
 
@@ -477,14 +456,18 @@ class PDF(FPDF):
         ----------
         the_text : str, the text to be added
         the_size : int, optional, the font size of the text. The default is 12.
-        preamble : str, optional, the text to be added before the comment. The default is "**PLEASE NOTE:** ".
+        preamble : str, optional, the text to be added before the comment. The default is "PLEASE NOTE: ".
         """
         self.set_font("Courier", size=int(the_size), style="B")
         self.set_text_color(r=153, g=76, b=0)
         # Text height
         th = self.font_size
-        my_text = preamble + the_text
-        enc_line = my_text.encode("latin-1", errors="replace")
-        decoded_line = enc_line.decode("latin-1")
-        self.multi_cell(w=0, h=th, txt=decoded_line, ln=1, align="L")
+        self.multi_cell(
+            w=0,
+            h=th,
+            text=preamble + the_text,
+            new_x="LMARGIN",
+            new_y="NEXT",
+            align="L",
+        )
         self.set_text_color(r=0, g=0, b=0)
