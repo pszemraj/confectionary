@@ -62,7 +62,6 @@ def str_to_pdf(
     output_dir=None,
     key_phrase: str | None = None,
     create_ewriter_notes=False,
-    nltk_usepunkt=True,
     do_paragraph_splitting=True,
     word2vec_model="glove-wiki-gigaword-100",
     be_verbose=False,
@@ -76,7 +75,6 @@ def str_to_pdf(
     output_dir : str, optional, the directory to write the output PDF to. Defaults to None, which will write to the current working directory.
     key_phrase : str, optional, the key phrase to be used to identify the file. Defaults to None, which will use the timestamp.
     create_ewriter_notes : bool, optional, whether to create ewriter notes. Defaults to False.
-    nltk_usepunkt : bool, optional, whether to use nltk punkt tokenizer. Defaults to True.
     do_paragraph_splitting : bool, optional, whether to split the text into paragraphs. Defaults to True.
     word2vec_model : str, optional, the word2vec model to use. Defaults to "glove-wiki-gigaword-100".
     be_verbose : bool, optional, whether to print verbose output. Defaults to False.
@@ -113,7 +111,6 @@ def str_to_pdf(
         text,
         split_paragraphs=do_paragraph_splitting,
         word2vec_model=word2vec_model,
-        use_punkt=nltk_usepunkt,
     )
 
     return save_pdf(pdf, output_dir, be_verbose=be_verbose)
@@ -125,7 +122,6 @@ def file_to_pdf(
     key_phrase: str | None = None,
     intro_text: str | None = None,
     create_ewriter_notes=False,
-    nltk_usepunkt=True,
     do_paragraph_splitting=True,
     word2vec_model="glove-wiki-gigaword-100",
     keywords_enabled=True,
@@ -141,7 +137,6 @@ def file_to_pdf(
     key_phrase : str, optional, the key phrase to be used to identify the file. Defaults to None, which will use the filename.
     intro_text : str, optional, the text to be added to the beginning of the file. Defaults to None, which will not add any text.
     create_ewriter_notes : bool, optional, whether to create ewriter notes. Defaults to False.
-    nltk_usepunkt : bool, optional, whether to use nltk punkt tokenizer. Defaults to True.
     do_paragraph_splitting : bool, optional, whether to split the text into paragraphs. Defaults to True.
     word2vec_model : str, optional, the word2vec model to use. Defaults to "glove-wiki-gigaword-100".
     be_verbose : bool, optional, whether to print verbose output. Defaults to False.
@@ -179,7 +174,6 @@ def file_to_pdf(
         num=1,
         title=key_phrase,
         word2vec_model=word2vec_model,
-        use_punkt=nltk_usepunkt,
     )
     # save the generated file
     return save_pdf(pdf, output_dir, be_verbose=be_verbose)
@@ -194,7 +188,6 @@ def dir_to_pdf(
     intro_text: str | None = None,
     toc_comments: str | None = None,
     create_ewriter_notes=False,
-    nltk_usepunkt=True,
     do_paragraph_splitting=True,
     word2vec_model="glove-wiki-gigaword-100",
     keywords_enabled=True,
@@ -213,7 +206,6 @@ def dir_to_pdf(
     intro_text : str, optional, the text to be written at the top of the output file. Defaults to None
     toc_comments : str, optional, the text to be written at the bottom of the output file. Defaults to None
     create_ewriter_notes : bool, optional, whether to write the output to ewriter format (narrow text width). Defaults to False
-    nltk_usepunkt : bool, optional, whether to use nltk punkt tokenizer. Defaults to True
     do_paragraph_splitting : bool, optional, whether to split the text into paragraphs. Defaults to True
     word2vec_model : str, optional, the word2vec model to use. Defaults to "glove-wiki-gigaword-100".
     keywords_enabled : bool, optional, whether to add keywords to the end of long chapters. Defaults to True
@@ -304,7 +296,6 @@ def dir_to_pdf(
             num=i,
             title=out_name,
             word2vec_model=word2vec_model,
-            use_punkt=nltk_usepunkt,
             new_page=i > 1,  # the table of contents already starts a new page
         )
 
@@ -367,13 +358,6 @@ def get_parser():
         default="glove-wiki-gigaword-100",
         type=str,
         help="the word2vec model to use (default: %(default)s)",
-    )
-    parser.add_argument(
-        "--no-punkt",
-        required=False,
-        default=False,
-        action="store_true",
-        help="if set, will not use nltk punkt tokenizer",
     )
     parser.add_argument(
         "-r",
@@ -439,7 +423,6 @@ def main(argv: list[str] | None = None) -> int:
             create_ewriter_notes=args.ewriter_notes,
             do_paragraph_splitting=not args.no_split,
             word2vec_model=args.model,
-            nltk_usepunkt=not args.no_punkt,
             be_verbose=args.verbose,
             recurse=args.recursive,
             keywords_enabled=not args.no_keywords,

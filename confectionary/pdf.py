@@ -219,12 +219,12 @@ class PDF(FPDF):
         self.start_section(total_title)
         self.ln(4)
 
-    def _write_paragraphs(self, text, line_height, word2vec_model, use_punkt):
+    def _write_paragraphs(self, text, line_height, word2vec_model):
         """
         _write_paragraphs - split text into paragraphs, and add them to the PDF
         """
         self.init_word2vec(word2vec_model=word2vec_model)
-        for par in split_to_pars(text, wordvectors=self.wrdvecs, use_punkt=use_punkt):
+        for par in split_to_pars(text, wordvectors=self.wrdvecs):
             self.multi_cell(w=0, h=line_height, text=" " * 8 + par.strip())
             self.ln()
 
@@ -233,14 +233,13 @@ class PDF(FPDF):
         text: str,
         line_height: float,
         word2vec_model: str,
-        use_punkt: bool,
         keyword_threshold: int,
     ):
         """
         _write_chapter_body - add the text of a chapter to the PDF in the current font, followed by its keywords
         """
         if self.split_paragraphs:
-            self._write_paragraphs(text, line_height, word2vec_model, use_punkt)
+            self._write_paragraphs(text, line_height, word2vec_model)
         else:
             # "keep all text as one blob"
             self.multi_cell(w=0, h=line_height, text=text)
@@ -263,7 +262,6 @@ class PDF(FPDF):
         verbose=False,
         std_font=14,
         word2vec_model="glove-wiki-gigaword-100",
-        use_punkt=True,
         keyword_threshold: int = 1500,
     ):
         """
@@ -275,7 +273,6 @@ class PDF(FPDF):
         verbose : bool, optional, by default False
         std_font : int, optional, by default 14
         word2vec_model : str, optional, default "glove-wiki-gigaword-100", the word2vec model to use. loaded from gensim API.
-        use_punkt : bool, optional, default True, whether to use the Punkt sentence tokenizer
         keyword_threshold : int, optional, default 1500, the threshold in chars for adding keywords to the PDF
         """
 
@@ -295,7 +292,6 @@ class PDF(FPDF):
             # Text height. Add some millimeters for legibility
             line_height=self.font_size + 0.75,
             word2vec_model=word2vec_model,
-            use_punkt=use_punkt,
             keyword_threshold=keyword_threshold,
         )
 
@@ -303,7 +299,6 @@ class PDF(FPDF):
         self,
         aURL: str,
         word2vec_model="glove-wiki-gigaword-100",
-        use_punkt=True,
         keyword_threshold: int = 1500,
     ):
         """
@@ -313,7 +308,6 @@ class PDF(FPDF):
         ----------
         aURL : str, the URL to be added to the PDF
         word2vec_model : str, optional, default "glove-wiki-gigaword-100", the word2vec model to use. loaded from gensim API.
-        use_punkt : bool, optional, default True, whether to use the Punkt sentence tokenizer
         """
 
         with urllib.request.urlopen(aURL, timeout=30) as response:
@@ -323,7 +317,6 @@ class PDF(FPDF):
             text,
             line_height=self.font_size,
             word2vec_model=word2vec_model,
-            use_punkt=use_punkt,
             keyword_threshold=keyword_threshold,
         )
 
@@ -333,7 +326,6 @@ class PDF(FPDF):
         num: int,
         title: str = "",
         word2vec_model="glove-wiki-gigaword-100",
-        use_punkt=True,
         new_page=True,
     ):
         """
@@ -343,7 +335,6 @@ class PDF(FPDF):
         :param num: chapter number
         :param title: chapter title, optional, default ""
         :param word2vec_model: word2vec model to use if splitting paragrapgs, default is "glove-wiki-gigaword-100"
-        :param use_punkt: whether to use the Punkt sentence tokenizer, default is True
         :param new_page: whether to start the chapter on a new page, default is True
 
         :return: None
@@ -354,7 +345,6 @@ class PDF(FPDF):
         self.chapter_body_filepath(
             filepath,
             word2vec_model=word2vec_model,
-            use_punkt=use_punkt,
         )
 
     def print_chapter_URL(
@@ -363,7 +353,6 @@ class PDF(FPDF):
         num: int,
         title: str = "",
         word2vec_model="glove-wiki-gigaword-100",
-        use_punkt=True,
     ):
         """
         print_chapter_URL is a wrapper for chapter_body that takes a URL, title, and number, and prints the chapter from the URL
@@ -374,14 +363,12 @@ class PDF(FPDF):
         num : int, chapter number, starting at 1
         title : str, optional, title of chapter
         word2vec_model : str, optional, word2vec model to use, by default "glove-wiki-gigaword-100"
-        use_punkt : bool, optional, whether to use the Punkt sentence tokenizer, by default True
         """
         self.add_page()
         self.chapter_title(num, title)
         self.chapter_body_fromURL(
             theURL,
             word2vec_model=word2vec_model,
-            use_punkt=use_punkt,
         )
 
     def figure_title(self, title: str):
@@ -425,7 +412,6 @@ class PDF(FPDF):
         the_size: int = 12,
         split_paragraphs: bool = False,
         word2vec_model="glove-wiki-gigaword-100",
-        use_punkt: bool = True,
     ):
         """
         generic_text - write a generic text to the PDF
@@ -436,13 +422,12 @@ class PDF(FPDF):
         the_size : int, optional, by default 12, the font size to be used
         split_paragraphs : bool, optional, by default False, split the text into paragraphs
         word2vec_model : str, optional, by default "glove-wiki-gigaword-100", the word2vec model to be used
-        use_punkt : bool, optional, by default True, use the Punkt sentence tokenizer
 
         """
         self.set_font("Times", "", the_size)
         th = self.font_size
         if split_paragraphs:
-            self._write_paragraphs(the_text, th, word2vec_model, use_punkt)
+            self._write_paragraphs(the_text, th, word2vec_model)
         else:
             self.multi_cell(
                 w=0, h=th, text=the_text, new_x="LMARGIN", new_y="NEXT", align="L"

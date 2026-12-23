@@ -8,11 +8,10 @@ from pathlib import Path
 
 import gensim.downloader as api
 import joblib
-import nltk
-from nltk.tokenize.punkt import PunktTokenizer
+from segtok.segmenter import split_multi
 from sklearn.feature_extraction.text import CountVectorizer
 from textsplit.algorithm import split_optimal
-from textsplit.tools import SimpleSentenceTokenizer, get_penalty, get_segments
+from textsplit.tools import get_penalty, get_segments
 
 model_storage_loc = Path("models")  # relative to the current working directory
 
@@ -111,45 +110,20 @@ def estimate_TOC_pages(
     return toc_pages
 
 
-def load_punkt(nltk_usepunkt=True):
-    """
-    load_punkt - loads the punkt sentence tokenizer from nltk, and downloads its data if needed.
-
-    Parameters
-    ----------
-    nltk_usepunkt : bool, optional, default True
-
-    Returns
-    -------
-    punkt_sent_tokenizer : nltk.tokenize.punkt.PunktTokenizer, or None if nltk_usepunkt is False
-    """
-    if not nltk_usepunkt:
-        return None
-    try:
-        return PunktTokenizer("english")
-    except LookupError:
-        nltk.download("punkt_tab")
-        return PunktTokenizer("english")
-
-
 def split_to_pars(
     full_text,
     wordvectors,
-    use_punkt=False,
-    sent_detector=None,
     segment_len=5,
     verbose=False,
 ):
     """
-    split_to_pars - splits a string into paragraphs using the punkt sentence tokenizer or default
+    split_to_pars - splits a string into sentences, and groups them into paragraphs by topic
 
     Parameters
     ----------
     full_text : str, the full text to split into paragraphs
     wordvectors : gensim.models.KeyedVectors, the word2vec model to use for word embeddings
-    use_punkt : bool, optional, default False
-    sent_detector : [type], optional, default None, the punkt sentence tokenizer to use for splitting
-    segment_len : int, optional, default 5, the length of the segments to use for word embeddings
+    segment_len : int, optional, default 5, the average number of sentences in a paragraph
     verbose : bool, optional, default False
 
     Returns
@@ -157,15 +131,8 @@ def split_to_pars(
     list of str, the paragraphs of the text
     """
     if verbose:
-        print(f"Splitting text into paragraphs using {segment_len}-word segments")
-    sent_detector = (
-        load_punkt(use_punkt) if use_punkt and sent_detector is None else sent_detector
-    )
-    if use_punkt:
-        sentenced_text = sent_detector.tokenize(full_text.strip())
-    else:
-        sentence_tokenizer = SimpleSentenceTokenizer()
-        sentenced_text = sentence_tokenizer(full_text)
+        print(f"Splitting text into paragraphs using {segment_len}-sentence segments")
+    sentenced_text = [s.strip() for s in split_multi(full_text) if s.strip()]
 
     # both parameters definitely will change depending on application
     if len(sentenced_text) <= segment_len:
